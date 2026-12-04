@@ -204,6 +204,17 @@ async function initSqliteFallback() {
   try { sqliteDb.run("ALTER TABLE clients ADD COLUMN created_by INTEGER DEFAULT NULL"); } catch(e) {}
   try { sqliteDb.run("ALTER TABLE policies ADD COLUMN clase TEXT DEFAULT NULL"); } catch(e) {}
   try { sqliteDb.run("ALTER TABLE policies ADD COLUMN uso TEXT DEFAULT NULL"); } catch(e) {}
+  try {
+    sqliteDb.run(`
+      UPDATE clients
+      SET created_by = (
+        SELECT p.created_by FROM policies p
+        WHERE p.client_id = clients.id AND p.created_by IS NOT NULL
+        ORDER BY p.id ASC LIMIT 1
+      )
+      WHERE created_by IS NULL
+    `);
+  } catch(e) {}
 
   // Default seed for demo coverages if empty
   const covCheck = sqliteDb.exec("SELECT COUNT(*) as count FROM coverages");
@@ -406,6 +417,29 @@ async function initDatabase() {
   ];
   for (const [table, indexName, columnsSql] of indexes) {
     await ensureIndex(table, indexName, columnsSql);
+  }
+
+  try {
+    const [bf] = await pool.query(`
+      UPDATE clients c
+      INNER JOIN (
+        SELECT p1.client_id, p1.created_by
+        FROM policies p1
+        INNER JOIN (
+          SELECT client_id, MIN(id) AS min_id
+          FROM policies
+          WHERE created_by IS NOT NULL
+          GROUP BY client_id
+        ) p2 ON p1.id = p2.min_id
+      ) src ON src.client_id = c.id
+      SET c.created_by = src.created_by
+      WHERE c.created_by IS NULL
+    `);
+    if (bf && bf.affectedRows > 0) {
+      console.log(`✅ Migración v2.5: ${bf.affectedRows} cliente(s) históricos vinculados a su usuario creador.`);
+    }
+  } catch (err) {
+    console.log('⚠️ Nota sobre backfill clients.created_by:', err.message);
   }
 
   await ensureUsersTableAndEmergencySuperadmin();

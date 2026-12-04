@@ -26,8 +26,8 @@ else
 fi
 
 echo -e "${GREEN}1. Verificando archivos de configuración...${NC}"
-if [ ! -f ".env" ]; then
-    echo -e "${RED}Error: Archivo .env no encontrado${NC}"
+if [ ! -f ".env" ] && [ ! -f ".env.production" ]; then
+    echo -e "${RED}Error: Archivo .env (o .env.production) no encontrado${NC}"
     echo -e "${YELLOW}Copia .env.example a .env y configura los valores${NC}"
     exit 1
 fi
@@ -37,7 +37,10 @@ npm install --omit=dev
 
 echo -e "${GREEN}3. Verificando conexión a base de datos y migraciones...${NC}"
 node -e "
-require('dotenv').config();
+const fs = require('fs');
+const dotenv = require('dotenv');
+if (fs.existsSync('.env')) dotenv.config({ path: '.env' });
+if (fs.existsSync('.env.production')) dotenv.config({ path: '.env.production' });
 const mysql = require('mysql2/promise');
 
 async function testAndMigrate() {
@@ -69,6 +72,26 @@ async function testAndMigrate() {
         try {
             await conn.query('ALTER TABLE policies ADD COLUMN uso VARCHAR(100) DEFAULT NULL');
             console.log('✅ Columna uso asegurada en policies');
+        } catch(e) {}
+        try {
+            const [bf] = await conn.query(\`
+                UPDATE clients c
+                INNER JOIN (
+                    SELECT p1.client_id, p1.created_by
+                    FROM policies p1
+                    INNER JOIN (
+                        SELECT client_id, MIN(id) AS min_id
+                        FROM policies
+                        WHERE created_by IS NOT NULL
+                        GROUP BY client_id
+                    ) p2 ON p1.id = p2.min_id
+                ) src ON src.client_id = c.id
+                SET c.created_by = src.created_by
+                WHERE c.created_by IS NULL
+            \`);
+            if (bf && bf.affectedRows > 0) {
+                console.log('✅ Backfill clients.created_by aplicado a ' + bf.affectedRows + ' cliente(s)');
+            }
         } catch(e) {}
 
         await conn.end();

@@ -1,5 +1,10 @@
+const fs = require('fs');
 const path = require('path');
-require('dotenv').config({ path: path.join(__dirname, '.env') });
+const dotenv = require('dotenv');
+const envPath = path.join(__dirname, '.env');
+const envProdPath = path.join(__dirname, '.env.production');
+if (fs.existsSync(envPath)) dotenv.config({ path: envPath });
+if (fs.existsSync(envProdPath)) dotenv.config({ path: envProdPath });
 const express = require('express');
 const cors = require('cors');
 const compression = require('compression');
