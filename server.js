@@ -8,6 +8,7 @@ const { getCoverageDetailsByName } = require('./utils/coverages');
 const { createRateLimiter } = require('./utils/rate-limiter');
 const { verifyPolicySignature } = require('./utils/qr-signature');
 const { securityHeaders, buildCorsOptions } = require('./middleware/security');
+const { version: APP_VERSION } = require('./package.json');
 
 const app = express();
 
@@ -28,7 +29,7 @@ async function startServer() {
     try {
       await queryGet('SELECT 1 AS ok');
       res.set('Cache-Control', 'no-store');
-      res.json({ status: 'ok', db: 'connected', uptimeSeconds: Math.round(process.uptime()) });
+      res.json({ status: 'ok', version: APP_VERSION, db: 'connected', uptimeSeconds: Math.round(process.uptime()) });
     } catch (err) {
       res.status(503).json({ status: 'degraded', db: 'error' });
     }
@@ -104,7 +105,7 @@ async function startServer() {
   const rawPort = process.env.PORT || 4000;
   const numericPort = Number(rawPort);
   const onListen = () => {
-    console.log(`🛡️  Sistema RCV ejecutándose en el puerto ${rawPort}`);
+    console.log(`🛡️  Sistema RCV v${APP_VERSION} ejecutándose en el puerto ${rawPort}`);
   };
   const customHost = (process.env.HOST || '').trim();
   const server = Number.isInteger(numericPort) && numericPort > 0

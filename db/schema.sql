@@ -25,9 +25,11 @@ CREATE TABLE IF NOT EXISTS clients (
   estado_region VARCHAR(100),
   fecha_nacimiento DATE,
   active TINYINT DEFAULT 1,
+  created_by INT DEFAULT NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   INDEX idx_clients_created_at (created_at),
+  INDEX idx_clients_created_by (created_by),
   INDEX idx_clients_nombre_apellido (nombre(50), apellido(50))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -58,6 +60,7 @@ CREATE TABLE IF NOT EXISTS policies (
   FOREIGN KEY (client_id) REFERENCES clients(id),
   FOREIGN KEY (created_by) REFERENCES users(id),
   INDEX idx_policies_created_at (created_at),
+  INDEX idx_policies_created_by (created_by),
   INDEX idx_policies_estado_created (estado, created_at),
   INDEX idx_policies_placa (placa),
   INDEX idx_policies_cobertura (cobertura)

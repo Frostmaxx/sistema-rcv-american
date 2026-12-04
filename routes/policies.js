@@ -1,6 +1,6 @@
 const express = require('express');
 const { queryAll, queryGet, queryRun, withTransaction, expireOverduePolicies } = require('../db/database');
-const { authenticateToken, requireAdmin } = require('../middleware/auth');
+const { authenticateToken, requireAdmin, isAdminRole } = require('../middleware/auth');
 const { extractCoverageItems, getCoverageDetailsByName } = require('../utils/coverages');
 const { signPolicyVerification } = require('../utils/qr-signature');
 const { logAudit } = require('../utils/audit');
@@ -15,9 +15,14 @@ function csvCell(val) {
   return `"${str.replace(/"/g, '""')}"`;
 }
 
-function buildPolicyFilters({ estado, search, expiring }) {
+function buildPolicyFilters({ estado, search, expiring, createdBy }) {
   let where = ' WHERE 1=1';
   const params = [];
+
+  if (createdBy !== undefined && createdBy !== null) {
+    where += ' AND p.created_by = ?';
+    params.push(Number(createdBy));
+  }
 
   if (estado && ALLOWED_POLICY_STATUSES.includes(String(estado).toLowerCase().trim())) {
     where += ' AND p.estado = ?';
@@ -78,13 +83,15 @@ router.get('/config/pricing', async (req, res) => {
 router.get('/export', async (req, res) => {
   try {
     await expireOverduePolicies();
-    const { where, params } = buildPolicyFilters(req.query);
+    const adminUser = isAdminRole(req.user.role);
+    const ownerFilter = adminUser ? null : Number(req.user.id);
+    const { where, params } = buildPolicyFilters({ ...req.query, createdBy: ownerFilter });
 
     const rows = await queryAll(
       `SELECT p.policy_number, c.cedula AS client_cedula, CONCAT(c.nombre, ' ', c.apellido) AS client_name,
               c.telefono AS client_telefono, p.tipo_vehiculo, p.marca, p.modelo, p.anio, p.placa,
-              p.clase, p.uso, p.cobertura, p.prima, p.monto, p.fecha_inicio, p.fecha_fin, p.estado
-       FROM policies p JOIN clients c ON p.client_id = c.id${where}
+              p.clase, p.uso, p.cobertura, p.prima, p.monto, p.fecha_inicio, p.fecha_fin, p.estado${adminUser ? ', u.username AS created_by_username' : ''}
+       FROM policies p JOIN clients c ON p.client_id = c.id${adminUser ? ' LEFT JOIN users u ON p.created_by = u.id' : ''}${where}
        ORDER BY p.created_at DESC
        LIMIT 5000`,
       params
@@ -93,11 +100,12 @@ router.get('/export', async (req, res) => {
     const headers = [
       'Nro Poliza', 'Documento ID', 'Cliente', 'Telefono', 'Tipo Vehiculo',
       'Marca', 'Modelo', 'Anio', 'Placa', 'Clase', 'Uso', 'Cobertura', 'Prima EUR', 'Monto EUR',
-      'Fecha Inicio', 'Fecha Fin', 'Estado'
+      'Fecha Inicio', 'Fecha Fin', 'Estado',
+      ...(adminUser ? ['Registrado Por'] : [])
     ];
     const lines = [headers.map(csvCell).join(',')];
     for (const r of rows) {
-      lines.push([
+      const rowValues = [
         r.policy_number,
         r.client_cedula,
         r.client_name,
@@ -115,7 +123,9 @@ router.get('/export', async (req, res) => {
         r.fecha_inicio instanceof Date ? r.fecha_inicio.toISOString().slice(0, 10) : String(r.fecha_inicio || '').slice(0, 10),
         r.fecha_fin instanceof Date ? r.fecha_fin.toISOString().slice(0, 10) : String(r.fecha_fin || '').slice(0, 10),
         r.estado
-      ].map(csvCell).join(','));
+      ];
+      if (adminUser) rowValues.push(r.created_by_username || '');
+      lines.push(rowValues.map(csvCell).join(','));
     }
 
     await logAudit({ req, action: 'EXPORT_CSV', entity: 'policy', details: { count: rows.length } });
@@ -136,12 +146,16 @@ router.get('/', async (req, res) => {
     const limit = Math.min(1000, Math.max(1, parseInt(req.query.limit, 10) || 20));
     const offset = (page - 1) * limit;
 
-    const { where, params } = buildPolicyFilters(req.query);
+    const adminUser = isAdminRole(req.user.role);
+    const ownerFilter = adminUser ? null : Number(req.user.id);
+    const { where, params } = buildPolicyFilters({ ...req.query, createdBy: ownerFilter });
     const baseFrom = 'FROM policies p JOIN clients c ON p.client_id = c.id';
+    const userJoin = adminUser ? ' LEFT JOIN users u ON p.created_by = u.id' : '';
+    const extraCols = adminUser ? ', p.created_by, u.username AS created_by_username' : '';
     const query = `SELECT p.id, p.policy_number, p.client_id, p.tipo_vehiculo, p.placa, p.marca, p.modelo,
-                          p.cobertura, p.prima, p.fecha_fin, p.estado, p.created_at,
+                          p.cobertura, p.prima, p.fecha_fin, p.estado, p.created_at${extraCols},
                           CONCAT(c.nombre, ' ', c.apellido) as client_name, c.cedula as client_cedula 
-                   ${baseFrom}${where} ORDER BY p.created_at DESC LIMIT ? OFFSET ?`;
+                   ${baseFrom}${userJoin}${where} ORDER BY p.created_at DESC LIMIT ? OFFSET ?`;
     const countQuery = `SELECT COUNT(*) as total ${baseFrom}${where}`;
 
     const [totalRow, policies] = await Promise.all([
@@ -167,13 +181,17 @@ router.get('/:id', async (req, res) => {
       return res.status(400).json({ error: 'ID de póliza inválido.' });
     }
 
+    const adminUser = isAdminRole(req.user.role);
     const policy = await queryGet(
-      `SELECT p.*, CONCAT(c.nombre, ' ', c.apellido) as client_name, c.cedula as client_cedula, c.telefono as client_telefono, c.email as client_email, c.direccion as client_direccion
-       FROM policies p JOIN clients c ON p.client_id = c.id WHERE p.id = ?`,
+      `SELECT p.*, CONCAT(c.nombre, ' ', c.apellido) as client_name, c.cedula as client_cedula, c.telefono as client_telefono, c.email as client_email, c.direccion as client_direccion${adminUser ? ', u.username AS created_by_username' : ''}
+       FROM policies p JOIN clients c ON p.client_id = c.id${adminUser ? ' LEFT JOIN users u ON p.created_by = u.id' : ''} WHERE p.id = ?`,
       [policyId]
     );
 
     if (!policy) return res.status(404).json({ error: 'Póliza no encontrada.' });
+    if (!adminUser && Number(policy.created_by) !== Number(req.user.id)) {
+      return res.status(403).json({ error: 'No tienes permisos para ver esta póliza.' });
+    }
     const coverageDetails = await getCoverageDetailsByName(policy.cobertura, { queryGet }, { activeOnly: false });
     policy.garantias = coverageDetails.items;
     policy.qr_sig = signPolicyVerification(policy.policy_number);
@@ -193,8 +211,11 @@ router.post('/', async (req, res) => {
       return res.status(400).json({ error: 'Todos los campos obligatorios deben ser completados.' });
     }
 
-    const client = await queryGet('SELECT id FROM clients WHERE id = ? AND active = 1', [client_id]);
+    const client = await queryGet('SELECT id, created_by FROM clients WHERE id = ? AND active = 1', [client_id]);
     if (!client) return res.status(404).json({ error: 'Cliente no encontrado.' });
+    if (!isAdminRole(req.user.role) && Number(client.created_by) !== Number(req.user.id)) {
+      return res.status(403).json({ error: 'Solo puedes emitir pólizas para clientes registrados por tu usuario.' });
+    }
 
     const finalClase = clase !== undefined ? clase : (serial_motor || null);
     const finalUso = uso !== undefined ? uso : null;
@@ -230,7 +251,23 @@ router.put('/:id', async (req, res) => {
     const policy = await queryGet('SELECT * FROM policies WHERE id = ?', [policyId]);
     if (!policy) return res.status(404).json({ error: 'Póliza no encontrada.' });
 
+    const adminUser = isAdminRole(req.user.role);
+    if (!adminUser && Number(policy.created_by) !== Number(req.user.id)) {
+      return res.status(403).json({ error: 'No tienes permisos para modificar esta póliza.' });
+    }
+
     const { estado, notas, cobertura, fecha_inicio, fecha_fin, tipo_vehiculo, placa, marca, modelo, anio, color, serial_carroceria, serial_motor, clase, uso } = req.body;
+
+    const requestedStatus = estado !== undefined && estado !== null && String(estado).trim() !== ''
+      ? String(estado).toLowerCase().trim()
+      : null;
+    if (requestedStatus && !ALLOWED_POLICY_STATUSES.includes(requestedStatus)) {
+      return res.status(400).json({ error: 'Estado de póliza inválido.' });
+    }
+    if (requestedStatus && requestedStatus !== policy.estado && !adminUser) {
+      return res.status(403).json({ error: 'Solo administradores pueden cambiar el estado de una póliza.' });
+    }
+    const nextStatus = requestedStatus || policy.estado;
 
     let newPrima = policy.prima;
     let newMonto = policy.monto;
@@ -252,7 +289,7 @@ router.put('/:id', async (req, res) => {
         clase = ?, uso = ?
       WHERE id = ?`,
       [
-        estado || policy.estado, notas !== undefined ? notas : policy.notas, cobertura || policy.cobertura,
+        nextStatus, notas !== undefined ? notas : policy.notas, cobertura || policy.cobertura,
         fecha_inicio || policy.fecha_inicio, fecha_fin || policy.fecha_fin,
         newPrima, newMonto,
         tipo_vehiculo !== undefined ? tipo_vehiculo : policy.tipo_vehiculo,
@@ -309,6 +346,9 @@ router.post('/:id/renew', async (req, res) => {
 
     const policy = await queryGet(`SELECT p.*, CONCAT(c.nombre, ' ', c.apellido) as client_name FROM policies p JOIN clients c ON p.client_id = c.id WHERE p.id = ?`, [policyId]);
     if (!policy) return res.status(404).json({ error: 'Póliza no encontrada.' });
+    if (!isAdminRole(req.user.role) && Number(policy.created_by) !== Number(req.user.id)) {
+      return res.status(403).json({ error: 'No tienes permisos para renovar esta póliza.' });
+    }
 
     const today = new Date();
     const nextYear = new Date(today);

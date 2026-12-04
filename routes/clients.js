@@ -1,6 +1,6 @@
 const express = require('express');
 const { queryAll, queryGet, queryRun } = require('../db/database');
-const { authenticateToken, requireAdmin } = require('../middleware/auth');
+const { authenticateToken, requireAdmin, isAdminRole } = require('../middleware/auth');
 const { logAudit } = require('../utils/audit');
 
 const router = express.Router();
@@ -36,16 +36,30 @@ router.get('/', async (req, res) => {
     const limit = Math.min(1000, Math.max(1, parseInt(req.query.limit, 10) || 20));
     const offset = (page - 1) * limit;
 
+    const adminUser = isAdminRole(req.user.role);
     const selectCols = compact === '1'
-      ? 'id, cedula, nombre, apellido'
-      : 'id, cedula, nombre, apellido, telefono, email, ciudad, created_at';
-    let query = `SELECT ${selectCols} FROM clients WHERE 1=1`;
-    let countQuery = 'SELECT COUNT(*) as total FROM clients WHERE 1=1';
+      ? 'c.id, c.cedula, c.nombre, c.apellido'
+      : adminUser
+        ? 'c.id, c.cedula, c.nombre, c.apellido, c.telefono, c.email, c.ciudad, c.created_at, c.created_by, u.username AS created_by_username'
+        : 'c.id, c.cedula, c.nombre, c.apellido, c.telefono, c.email, c.ciudad, c.created_at';
+    const fromClause = compact !== '1' && adminUser
+      ? 'FROM clients c LEFT JOIN users u ON c.created_by = u.id'
+      : 'FROM clients c';
+    let query = `SELECT ${selectCols} ${fromClause} WHERE 1=1`;
+    let countQuery = 'SELECT COUNT(*) as total FROM clients c WHERE 1=1';
     const params = [];
     const countParams = [];
 
+    if (!adminUser) {
+      query += ' AND c.created_by = ?';
+      countQuery += ' AND c.created_by = ?';
+      const ownerId = Number(req.user.id);
+      params.push(ownerId);
+      countParams.push(ownerId);
+    }
+
     if (search) {
-      const searchClause = ' AND (cedula LIKE ? OR nombre LIKE ? OR apellido LIKE ?)';
+      const searchClause = ' AND (c.cedula LIKE ? OR c.nombre LIKE ? OR c.apellido LIKE ?)';
       query += searchClause;
       countQuery += searchClause;
       const s = `%${search}%`;
@@ -53,7 +67,7 @@ router.get('/', async (req, res) => {
       countParams.push(s, s, s);
     }
 
-    query += ' ORDER BY created_at DESC LIMIT ? OFFSET ?';
+    query += ' ORDER BY c.created_at DESC LIMIT ? OFFSET ?';
     params.push(limit, offset);
 
     const [totalRow, clients] = await Promise.all([
@@ -78,8 +92,14 @@ router.get('/:id', async (req, res) => {
     if (!Number.isInteger(clientId) || clientId <= 0) {
       return res.status(400).json({ error: 'ID de cliente inválido.' });
     }
-    const client = await queryGet('SELECT * FROM clients WHERE id = ?', [clientId]);
+    const adminUser = isAdminRole(req.user.role);
+    const client = adminUser
+      ? await queryGet('SELECT c.*, u.username AS created_by_username FROM clients c LEFT JOIN users u ON c.created_by = u.id WHERE c.id = ?', [clientId])
+      : await queryGet('SELECT * FROM clients WHERE id = ?', [clientId]);
     if (!client) return res.status(404).json({ error: 'Cliente no encontrado.' });
+    if (!adminUser && Number(client.created_by) !== Number(req.user.id)) {
+      return res.status(403).json({ error: 'No tienes permisos para ver este cliente.' });
+    }
     res.json({ client });
   } catch (err) {
     console.error('Error al obtener cliente:', err);
@@ -103,9 +123,10 @@ router.post('/', async (req, res) => {
       return res.status(400).json({ error: 'Fecha de nacimiento inválida.' });
     }
 
+    const createdBy = req.user && Number(req.user.id) > 0 ? Number(req.user.id) : null;
     const result = await queryRun(
-      `INSERT INTO clients (cedula, nombre, apellido, telefono, email, direccion, ciudad, estado_region, fecha_nacimiento)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO clients (cedula, nombre, apellido, telefono, email, direccion, ciudad, estado_region, fecha_nacimiento, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         normalizedCedula,
         String(nombre).trim(),
@@ -115,7 +136,8 @@ router.post('/', async (req, res) => {
         direccion ? String(direccion).trim() : null,
         ciudad ? String(ciudad).trim() : null,
         estado_region ? String(estado_region).trim() : null,
-        normalizedBirthDate ?? null
+        normalizedBirthDate ?? null,
+        createdBy
       ]
     );
     const client = await queryGet('SELECT * FROM clients WHERE id = ?', [result.lastInsertRowid]);
@@ -139,6 +161,19 @@ router.put('/:id', async (req, res) => {
     const { cedula, nombre, apellido, telefono, email, direccion, ciudad, estado_region, fecha_nacimiento, active } = req.body;
     const client = await queryGet('SELECT * FROM clients WHERE id = ?', [clientId]);
     if (!client) return res.status(404).json({ error: 'Cliente no encontrado.' });
+
+    const adminUser = isAdminRole(req.user.role);
+    if (!adminUser && Number(client.created_by) !== Number(req.user.id)) {
+      return res.status(403).json({ error: 'No tienes permisos para modificar este cliente.' });
+    }
+
+    const currentActive = Number(client.active) ? 1 : 0;
+    const nextActive = active !== undefined
+      ? (active === true || active === 1 || active === '1' ? 1 : 0)
+      : currentActive;
+    if (!adminUser && nextActive !== currentActive) {
+      return res.status(403).json({ error: 'Solo administradores pueden cambiar el estado de un cliente.' });
+    }
 
     let nextCedula = client.cedula;
     if (cedula !== undefined) {
@@ -170,7 +205,7 @@ router.put('/:id', async (req, res) => {
         ciudad !== undefined ? (ciudad ? String(ciudad).trim() : null) : client.ciudad,
         estado_region !== undefined ? (estado_region ? String(estado_region).trim() : null) : client.estado_region,
         nextBirthDate,
-        active !== undefined ? active : client.active,
+        nextActive,
         clientId
       ]
     );

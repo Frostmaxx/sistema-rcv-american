@@ -7,8 +7,8 @@
   <meta name="googlebot" content="noindex, nofollow, noarchive, nosnippet">
   <meta name="description" content="Panel de administración — Sistema RCV">
   <title>Dashboard — Sistema RCV</title>
-  <link rel="stylesheet" href="/css/styles.css?v=2.4.4">
-  <script src="/js/theme.js?v=2.4.4"></script>
+  <link rel="stylesheet" href="/css/styles.css?v=2.5">
+  <script src="/js/theme.js?v=2.5"></script>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🛡️</text></svg>">
 </head>
 <body>
@@ -24,7 +24,7 @@
       <div class="sidebar-header">
         <div class="brand">
           <div class="brand-icon" id="sidebarLogoIcon">🛡️</div>
-          <div class="app-version-badge">Versión 2.4</div>
+          <div class="app-version-badge">Versión 2.5</div>
           <div class="brand-text">
             <h2>Sistema RCV</h2>
             <span>Panel de Control</span>
@@ -186,11 +186,12 @@
                     <th>Teléfono</th>
                     <th>Email</th>
                     <th>Ciudad</th>
+                    <th class="admin-only-col">Registrado por</th>
                     <th>Acciones</th>
                   </tr>
                 </thead>
                 <tbody id="clientsTableBody">
-                  <tr><td colspan="6"><div class="table-empty"><div class="empty-icon">👥</div><p>No hay clientes</p></div></td></tr>
+                  <tr><td colspan="7"><div class="table-empty"><div class="empty-icon">👥</div><p>No hay clientes</p></div></td></tr>
                 </tbody>
               </table>
             </div>
@@ -242,11 +243,12 @@
                     <th>Cobertura</th>
                     <th>Prima</th>
                     <th>Estado</th>
+                    <th class="admin-only-col">Registrado por</th>
                     <th>Acciones</th>
                   </tr>
                 </thead>
                 <tbody id="policiesTableBody">
-                  <tr><td colspan="8"><div class="table-empty"><div class="empty-icon">📋</div><p>No hay pólizas</p></div></td></tr>
+                  <tr><td colspan="9"><div class="table-empty"><div class="empty-icon">📋</div><p>No hay pólizas</p></div></td></tr>
                 </tbody>
               </table>
             </div>
@@ -440,6 +442,13 @@
               <input type="text" id="clientEstado" class="form-control" placeholder="Estado o región">
             </div>
           </div>
+          <div class="form-group" id="clientActiveGroup" style="display:none;">
+            <label for="clientActive">Estado del Cliente</label>
+            <select id="clientActive" class="form-control">
+              <option value="1">Activo</option>
+              <option value="0">Inactivo</option>
+            </select>
+          </div>
         </form>
       </div>
       <div class="modal-footer">
@@ -595,6 +604,15 @@
               <input type="date" id="policyFechaFin" class="form-control" required>
             </div>
           </div>
+          <div class="form-group" id="policyEstadoGroup" style="display:none;">
+            <label for="policyEstado">Estado de la Póliza</label>
+            <select id="policyEstado" class="form-control">
+              <option value="activa">Activa</option>
+              <option value="pendiente">Pendiente</option>
+              <option value="vencida">Vencida</option>
+              <option value="cancelada">Cancelada</option>
+            </select>
+          </div>
           <div class="form-group">
             <label for="policyNotas">Notas</label>
             <textarea id="policyNotas" class="form-control" placeholder="Observaciones adicionales..."></textarea>
@@ -618,27 +636,35 @@
         <form id="userForm" onsubmit="saveUser(event)">
           <input type="hidden" id="userId">
           <div class="form-group">
-            <label for="userUsername">Usuario</label>
+            <label for="userUsername">Usuario *</label>
             <input type="text" id="userUsername" class="form-control" required>
           </div>
           <div class="form-group">
-            <label for="userEmail">Email</label>
+            <label for="userEmailField">Email *</label>
             <input type="email" id="userEmailField" class="form-control" required>
           </div>
           <div class="form-group">
-            <label for="userPassword">Nueva Contraseña <small style="color:var(--text-muted)">(dejar vacío para no cambiar)</small></label>
-            <input type="password" id="userPassword" class="form-control" placeholder="Nueva contraseña">
+            <label for="userPassword" id="userPasswordLabel">Contraseña</label>
+            <input type="password" id="userPassword" class="form-control" minlength="6" placeholder="Contraseña">
           </div>
           <div class="form-group">
             <label for="userPasswordHint">Indicio de Contraseña <small style="color:var(--text-muted)">(opcional)</small></label>
             <input type="text" id="userPasswordHint" class="form-control" placeholder="Ej: Nombre de mi primera mascota">
           </div>
-          <div class="form-group">
+          <div class="form-group" id="userRoleGroup">
             <label for="userRoleField">Rol</label>
             <select id="userRoleField" class="form-control">
               <option value="register">Register (Operador)</option>
               <option value="admin">Admin</option>
               <option value="superadmin">Super Admin</option>
+            </select>
+            <small id="userRoleHelp" style="display:none;color:var(--text-muted);font-size:0.75rem;margin-top:0.3rem;"></small>
+          </div>
+          <div class="form-group" id="userActiveGroup" style="display:none;">
+            <label for="userActiveField">Estado</label>
+            <select id="userActiveField" class="form-control">
+              <option value="1">Activo</option>
+              <option value="0">Inactivo</option>
             </select>
           </div>
         </form>
@@ -698,7 +724,7 @@
 
   <div class="toast-container" id="toastContainer"></div>
 
-  <script src="/js/legal-config.js?v=2.4.4"></script>
-  <script src="/js/dashboard.js?v=2.4.4"></script>
+  <script src="/js/legal-config.js?v=2.5"></script>
+  <script src="/js/dashboard.js?v=2.5"></script>
 </body>
 </html>

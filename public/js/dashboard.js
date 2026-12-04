@@ -109,6 +109,10 @@ function applyRoleVisibility({ pruneAuditDom = false } = {}) {
 
   const btnNewCov = document.getElementById('btnNewCoverage');
   if (btnNewCov) btnNewCov.style.display = isAdmin ? '' : 'none';
+
+  document.querySelectorAll('.admin-only-col').forEach(el => {
+    el.style.display = isAdmin ? '' : 'none';
+  });
 }
 
 function navigateTo(section) {
@@ -261,6 +265,7 @@ async function loadDashboard() {
     document.getElementById('statTotalPrimas').textContent = formatCurrency(s.totalPrimas);
     document.getElementById('statTotalMontos').textContent = formatCurrency(s.totalMontos);
 
+    const showCreator = isAdminUser();
     const clientsList = document.getElementById('recentClientsList');
     if (data.recentClients.length === 0) {
       clientsList.innerHTML = '<div class="table-empty"><div class="empty-icon">📭</div><p>No hay clientes registrados</p></div>';
@@ -270,7 +275,7 @@ async function loadDashboard() {
           <div class="list-item-icon" style="background:var(--accent-soft);color:var(--accent)">👤</div>
           <div class="list-item-content">
             <div class="title">${escapeHtml(c.nombre)} ${escapeHtml(c.apellido)}</div>
-            <div class="subtitle">${escapeHtml(c.cedula)} ${c.ciudad ? '· ' + escapeHtml(c.ciudad) : ''}</div>
+            <div class="subtitle">${escapeHtml(c.cedula)}${c.ciudad ? ' · ' + escapeHtml(c.ciudad) : ''}${showCreator && c.created_by_username ? ' · Registrado por: ' + escapeHtml(c.created_by_username) : ''}</div>
           </div>
         </div>
       `).join('');
@@ -285,7 +290,7 @@ async function loadDashboard() {
           <div class="list-item-icon" style="background:var(--success-soft);color:var(--success)">📋</div>
           <div class="list-item-content">
             <div class="title">${escapeHtml(p.policy_number)}</div>
-            <div class="subtitle">${escapeHtml(p.client_name)} · ${escapeHtml(vehicleLabel(p.tipo_vehiculo))} · ${escapeHtml(p.placa)}</div>
+            <div class="subtitle">${escapeHtml(p.client_name)} · ${escapeHtml(vehicleLabel(p.tipo_vehiculo))} · ${escapeHtml(p.placa)}${showCreator && p.created_by_username ? ' · Registrado por: ' + escapeHtml(p.created_by_username) : ''}</div>
           </div>
           ${statusBadge(p.estado)}
         </div>
@@ -306,8 +311,9 @@ async function loadClients(page = 1) {
     const data = await apiFetch(`/api/clients?page=${page}&limit=15&search=${encodeURIComponent(search)}`);
     const tbody = document.getElementById('clientsTableBody');
 
+    const showCreator = isAdminUser();
     if (data.clients.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="6"><div class="table-empty"><div class="empty-icon">👥</div><p>No se encontraron clientes</p></div></td></tr>';
+      tbody.innerHTML = `<tr><td colspan="${showCreator ? 7 : 6}"><div class="table-empty"><div class="empty-icon">👥</div><p>No se encontraron clientes</p></div></td></tr>`;
     } else {
       tbody.innerHTML = data.clients.map(c => `
         <tr>
@@ -316,10 +322,11 @@ async function loadClients(page = 1) {
           <td data-label="Teléfono">${escapeHtml(c.telefono) || '—'}</td>
           <td data-label="Email">${escapeHtml(c.email) || '—'}</td>
           <td data-label="Ciudad">${escapeHtml(c.ciudad) || '—'}</td>
+          ${showCreator ? `<td data-label="Registrado por" class="admin-only-col">${escapeHtml(c.created_by_username) || '—'}</td>` : ''}
           <td>
             <div class="actions-cell">
               <button class="btn btn-sm btn-secondary btn-icon" title="Editar" onclick="editClient(${Number(c.id)})">✏️</button>
-              ${isAdminUser() ? `<button class="btn btn-sm btn-danger btn-icon" title="Eliminar" data-name="${escapeHtml(c.nombre + ' ' + c.apellido)}" onclick="deleteClient(${Number(c.id)}, this.dataset.name)">🗑️</button>` : ''}
+              ${showCreator ? `<button class="btn btn-sm btn-danger btn-icon" title="Eliminar" data-name="${escapeHtml(c.nombre + ' ' + c.apellido)}" onclick="deleteClient(${Number(c.id)}, this.dataset.name)">🗑️</button>` : ''}
             </div>
           </td>
         </tr>
@@ -393,6 +400,18 @@ function openClientModal(client = null) {
     document.getElementById('clientFechaNac').value = toInputDate(client.fecha_nacimiento);
   }
 
+  const activeGroup = document.getElementById('clientActiveGroup');
+  const activeSelect = document.getElementById('clientActive');
+  if (activeGroup && activeSelect) {
+    if (client && isAdminUser()) {
+      activeGroup.style.display = '';
+      activeSelect.value = Number(client.active ?? 1) === 1 ? '1' : '0';
+    } else {
+      activeGroup.style.display = 'none';
+      activeSelect.value = '1';
+    }
+  }
+
   openModal('clientModal');
 }
 
@@ -426,6 +445,11 @@ async function saveClient(e) {
     estado_region: document.getElementById('clientEstado').value,
     fecha_nacimiento: document.getElementById('clientFechaNac').value
   };
+  const clientActiveGroup = document.getElementById('clientActiveGroup');
+  const clientActiveSelect = document.getElementById('clientActive');
+  if (id && isAdminUser() && clientActiveGroup && clientActiveGroup.style.display !== 'none' && clientActiveSelect) {
+    body.active = Number(clientActiveSelect.value);
+  }
 
   try {
     if (id) {
@@ -474,8 +498,9 @@ async function loadPolicies(page = 1) {
     const data = await apiFetch(`/api/policies?page=${page}&limit=15&search=${encodeURIComponent(search)}&estado=${encodeURIComponent(estado)}${expiringParam}`);
     const tbody = document.getElementById('policiesTableBody');
 
+    const showCreator = isAdminUser();
     if (data.policies.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="8"><div class="table-empty"><div class="empty-icon">📋</div><p>No se encontraron pólizas</p></div></td></tr>';
+      tbody.innerHTML = `<tr><td colspan="${showCreator ? 9 : 8}"><div class="table-empty"><div class="empty-icon">📋</div><p>No se encontraron pólizas</p></div></td></tr>`;
     } else {
       tbody.innerHTML = data.policies.map(p => {
 
@@ -494,12 +519,13 @@ async function loadPolicies(page = 1) {
           <td data-label="Cobertura">${escapeHtml(coverageLabel(p.cobertura))}</td>
           <td data-label="Prima">${formatCurrency(p.prima)}</td>
           <td data-label="Estado">${statusBadge(p.estado)}${expiringIcon}</td>
+          ${showCreator ? `<td data-label="Registrado por" class="admin-only-col">${escapeHtml(p.created_by_username) || '—'}</td>` : ''}
           <td>
             <div class="actions-cell">
               <button class="btn btn-sm btn-secondary btn-icon" title="Imprimir Carta" onclick="printPolicy(${Number(p.id)}, 'carta')">📄</button>
               <button class="btn btn-sm btn-primary btn-icon" title="Renovar" data-policy="${escapeHtml(p.policy_number)}" onclick="renewPolicy(${Number(p.id)}, this.dataset.policy)">🔄</button>
               <button class="btn btn-sm btn-secondary btn-icon" title="Editar" onclick="editPolicy(${Number(p.id)})">✏️</button>
-              ${isAdminUser() ? `<button class="btn btn-sm btn-danger btn-icon" title="Eliminar" data-policy="${escapeHtml(p.policy_number)}" onclick="deletePolicy(${Number(p.id)}, this.dataset.policy)">🗑️</button>` : ''}
+              ${showCreator ? `<button class="btn btn-sm btn-danger btn-icon" title="Eliminar" data-policy="${escapeHtml(p.policy_number)}" onclick="deletePolicy(${Number(p.id)}, this.dataset.policy)">🗑️</button>` : ''}
             </div>
           </td>
         </tr>
@@ -776,6 +802,18 @@ async function openPolicyModal(policy = null) {
     document.getElementById('policyNotas').value = policy.notas || '';
   }
 
+  const estadoGroup = document.getElementById('policyEstadoGroup');
+  const estadoSelect = document.getElementById('policyEstado');
+  if (estadoGroup && estadoSelect) {
+    if (policy && isAdminUser()) {
+      estadoGroup.style.display = '';
+      estadoSelect.value = policy.estado || 'activa';
+    } else {
+      estadoGroup.style.display = 'none';
+      estadoSelect.value = 'activa';
+    }
+  }
+
   openModal('policyModal');
 }
 
@@ -824,6 +862,11 @@ async function savePolicy(e) {
       clase: document.getElementById('policyClase').value,
       uso: document.getElementById('policyUso').value
     };
+    const policyEstadoGroup = document.getElementById('policyEstadoGroup');
+    const policyEstadoSelect = document.getElementById('policyEstado');
+    if (isAdminUser() && policyEstadoGroup && policyEstadoGroup.style.display !== 'none' && policyEstadoSelect) {
+      body.estado = policyEstadoSelect.value;
+    }
 
     try {
       await apiFetch(`/api/policies/${id}`, { method: 'PUT', body: JSON.stringify(body) });
@@ -1039,18 +1082,23 @@ async function loadUsers() {
     } else {
       tbody.innerHTML = visibleUsers.map(u => {
         const targetRole = String(u.role || '').toLowerCase().trim();
-        const canEdit = viewerRole === 'superadmin' || targetRole === 'register' || u.id === currentUser.id;
-        const canDelete = u.id !== currentUser.id && (viewerRole === 'superadmin' || targetRole === 'register');
+        const isSelf = Number(u.id) === Number(currentUser.id);
+        const isEmergency = Boolean(u.is_emergency);
+        const canEdit = viewerRole === 'superadmin' || targetRole === 'register' || isSelf;
+        const canToggleStatus = !isSelf && !isEmergency && (viewerRole === 'superadmin' || targetRole === 'register');
+        const canDelete = !isSelf && !isEmergency && (viewerRole === 'superadmin' || targetRole === 'register');
+        const isActive = Number(u.active) === 1;
         return `
-        <tr>
-          <td><strong>${escapeHtml(u.username)}</strong></td>
+        <tr style="${!isActive ? 'opacity:0.6' : ''}">
+          <td><strong>${escapeHtml(u.username)}</strong>${isEmergency ? ' <span class="badge badge-superadmin" style="font-size:0.65rem;margin-left:0.35rem">Emergencia</span>' : ''}</td>
           <td>${escapeHtml(u.email)}</td>
           <td>${roleBadge(escapeHtml(u.role))}</td>
-          <td>${u.active ? '<span class="badge badge-activa">Activo</span>' : '<span class="badge badge-cancelada">Inactivo</span>'}</td>
+          <td>${isActive ? '<span class="badge badge-activa">Activo</span>' : '<span class="badge badge-cancelada">Inactivo</span>'}</td>
           <td>${formatDate(u.created_at)}</td>
           <td>
             <div class="actions-cell">
               ${canEdit ? `<button class="btn btn-sm btn-secondary btn-icon" title="Editar" onclick="editUser(${Number(u.id)})">✏️</button>` : ''}
+              ${canToggleStatus ? `<button class="btn btn-sm btn-secondary btn-icon" title="${isActive ? 'Desactivar usuario' : 'Activar usuario'}" data-username="${escapeHtml(u.username)}" onclick="toggleUserStatus(${Number(u.id)}, ${isActive ? 1 : 0}, this.dataset.username)">${isActive ? '⏸' : '▶️'}</button>` : ''}
               ${canDelete ? `<button class="btn btn-sm btn-danger btn-icon" title="Eliminar" data-username="${escapeHtml(u.username)}" onclick="deleteUser(${Number(u.id)}, this.dataset.username)">🗑️</button>` : ''}
             </div>
           </td>
@@ -1063,48 +1111,129 @@ async function loadUsers() {
   }
 }
 
+async function toggleUserStatus(id, currentActive, username) {
+  const nextActive = currentActive ? 0 : 1;
+  try {
+    await apiFetch(`/api/users/${id}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ active: nextActive })
+    });
+    showToast(`Usuario "${username}" ${nextActive ? 'activado' : 'desactivado'} exitosamente`, 'success');
+    loadUsers();
+  } catch (err) {
+    console.error('Error toggling user status:', err);
+  }
+}
+
 function openUserModal(user = null) {
   document.getElementById('userForm').reset();
   document.getElementById('userId').value = '';
 
+  const usernameInput = document.getElementById('userUsername');
+  const passwordInput = document.getElementById('userPassword');
+  const passwordLabel = document.getElementById('userPasswordLabel');
   const hintField = document.getElementById('userPasswordHint');
-  if (hintField) hintField.value = '';
-
-  const safeRole = String(currentUser.role).toLowerCase().trim();
+  const roleGroup = document.getElementById('userRoleGroup');
   const roleSelect = document.getElementById('userRoleField');
+  const roleHelp = document.getElementById('userRoleHelp');
+  const activeGroup = document.getElementById('userActiveGroup');
+  const activeSelect = document.getElementById('userActiveField');
 
+  if (hintField) hintField.value = '';
+  if (usernameInput) usernameInput.disabled = false;
+  if (passwordInput) {
+    passwordInput.disabled = false;
+    passwordInput.value = '';
+  }
+
+  const viewerRole = getUserRole();
+  const isSuper = viewerRole === 'superadmin';
+
+  if (roleGroup) roleGroup.style.display = '';
   if (roleSelect) {
-    if (safeRole !== 'superadmin') {
-      roleSelect.innerHTML = `
-        <option value="register">Register (Operador)</option>
-        <option value="admin">Admin</option>
-      `;
-    } else {
+    roleSelect.disabled = false;
+    if (isSuper) {
       roleSelect.innerHTML = `
         <option value="register">Register (Operador)</option>
         <option value="admin">Admin</option>
         <option value="superadmin">Super Admin</option>
       `;
+    } else {
+      roleSelect.innerHTML = `
+        <option value="register">Register (Operador)</option>
+        <option value="admin">Admin</option>
+      `;
     }
+  }
+  if (roleHelp) {
+    roleHelp.style.display = 'none';
+    roleHelp.textContent = '';
   }
 
   if (user) {
-    document.getElementById('userId').value = user.id;
-    document.getElementById('userUsername').value = user.username;
-    document.getElementById('userEmailField').value = user.email;
+    const isSelf = Number(user.id) === Number(currentUser.id);
+    const isEmergency = Boolean(user.is_emergency);
 
+    document.getElementById('userId').value = user.id;
+    usernameInput.value = user.username;
+    document.getElementById('userEmailField').value = user.email;
     if (hintField && user.password_hint) hintField.value = user.password_hint;
 
     if (roleSelect) {
-      if ([...roleSelect.options].some(opt => opt.value === user.role)) {
-        roleSelect.value = user.role;
-      } else {
-        roleSelect.value = 'register';
+      if (![...roleSelect.options].some(opt => opt.value === user.role)) {
+        const opt = document.createElement('option');
+        opt.value = user.role;
+        opt.textContent = user.role;
+        roleSelect.appendChild(opt);
+      }
+      roleSelect.value = user.role;
+
+      if (!isSuper) {
+        roleSelect.disabled = true;
+        if (roleGroup) roleGroup.style.display = 'none';
+      } else if (isEmergency) {
+        roleSelect.disabled = true;
+        if (roleHelp) {
+          roleHelp.textContent = 'El rol de la cuenta de emergencia está protegido.';
+          roleHelp.style.display = 'block';
+        }
+      }
+    }
+
+    if (activeGroup && activeSelect) {
+      activeGroup.style.display = '';
+      activeSelect.value = Number(user.active) === 1 ? '1' : '0';
+      activeSelect.disabled = isSelf || isEmergency;
+    }
+
+    if (isEmergency) {
+      usernameInput.disabled = true;
+      passwordInput.disabled = true;
+      passwordInput.removeAttribute('required');
+      passwordInput.placeholder = 'Contraseña protegida en variables de entorno (.env)';
+      if (passwordLabel) {
+        passwordLabel.innerHTML = 'Contraseña <small style="color:var(--text-muted)">(protegida — cuenta de emergencia)</small>';
+      }
+    } else {
+      passwordInput.removeAttribute('required');
+      passwordInput.placeholder = 'Dejar vacío para mantener la actual';
+      if (passwordLabel) {
+        passwordLabel.innerHTML = 'Nueva Contraseña <small style="color:var(--text-muted)">(dejar vacío para no cambiar)</small>';
       }
     }
 
     document.getElementById('userModalTitle').textContent = 'Editar Usuario';
   } else {
+    if (activeGroup && activeSelect) {
+      activeGroup.style.display = 'none';
+      activeSelect.value = '1';
+      activeSelect.disabled = false;
+    }
+    passwordInput.setAttribute('required', 'required');
+    passwordInput.placeholder = 'Mínimo 6 caracteres';
+    if (passwordLabel) {
+      passwordLabel.innerHTML = 'Contraseña * <small style="color:var(--text-muted)">(mínimo 6 caracteres)</small>';
+    }
     document.getElementById('userModalTitle').textContent = 'Nuevo Usuario';
   }
 
@@ -1125,20 +1254,42 @@ async function editUser(id) {
 async function saveUser(e) {
   e.preventDefault();
   const id = document.getElementById('userId').value;
+  const usernameInput = document.getElementById('userUsername');
+  const emailInput = document.getElementById('userEmailField');
+  const roleSelect = document.getElementById('userRoleField');
+  const passwordInput = document.getElementById('userPassword');
   const hintField = document.getElementById('userPasswordHint');
+  const activeGroup = document.getElementById('userActiveGroup');
+  const activeSelect = document.getElementById('userActiveField');
 
   const body = {
-    username: document.getElementById('userUsername').value,
-    email: document.getElementById('userEmailField').value,
-    role: document.getElementById('userRoleField').value,
-    password_hint: hintField ? hintField.value : ''
+    email: emailInput.value.trim(),
+    password_hint: hintField ? hintField.value.trim() : ''
   };
 
-  const password = document.getElementById('userPassword').value;
-  if (password) body.password = password;
+  if (!usernameInput.disabled) {
+    body.username = usernameInput.value.trim();
+  }
+  if (!roleSelect.disabled) {
+    body.role = roleSelect.value;
+  }
+  if (id && activeGroup && activeGroup.style.display !== 'none' && activeSelect && !activeSelect.disabled) {
+    body.active = Number(activeSelect.value);
+  }
+
+  const password = !passwordInput.disabled ? passwordInput.value : '';
+  if (password) {
+    if (password.length < 6) {
+      showToast('La contraseña debe tener al menos 6 caracteres.', 'warning');
+      passwordInput.focus();
+      return;
+    }
+    body.password = password;
+  }
 
   if (!id && !password) {
     showToast('La contraseña es obligatoria para un usuario nuevo.', 'warning');
+    passwordInput.focus();
     return;
   }
 
@@ -1147,14 +1298,15 @@ async function saveUser(e) {
       await apiFetch(`/api/users/${id}`, { method: 'PUT', body: JSON.stringify(body) });
       showToast('Usuario actualizado exitosamente', 'success');
 
-      if (Number(id) === currentUser.id) {
-        currentUser.username = body.username;
-        currentUser.email = body.email;
-        currentUser.role = body.role;
+      if (Number(id) === Number(currentUser.id)) {
+        if (body.username) currentUser.username = body.username;
+        if (body.email) currentUser.email = body.email;
+        if (body.role) currentUser.role = body.role;
         localStorage.setItem('rcv_user', JSON.stringify(currentUser));
         document.getElementById('userName').textContent = currentUser.username;
         document.getElementById('userRole').textContent = currentUser.role;
         document.getElementById('userAvatar').textContent = currentUser.username.charAt(0).toUpperCase();
+        applyRoleVisibility();
       }
     } else {
       await apiFetch('/api/users', { method: 'POST', body: JSON.stringify(body) });

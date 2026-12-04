@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
+const { queryGet } = require('../db/database');
 
 let fallbackJwtSecret = null;
 
@@ -23,10 +24,35 @@ function authenticateToken(req, res, next) {
 
   if (!token) return res.status(401).json({ error: 'Acceso denegado, token faltante.' });
 
-  jwt.verify(token, getJwtSecret(), (err, user) => {
+  jwt.verify(token, getJwtSecret(), async (err, decoded) => {
     if (err) return res.status(401).json({ error: 'Token inválido o expirado.' });
-    req.user = user;
-    next();
+
+    try {
+      if (decoded.isEmergency && String(decoded.role || '').toLowerCase().trim() === 'superadmin') {
+        if (Number(decoded.id) > 0) {
+          try {
+            const dbUser = await queryGet('SELECT id, username, role, active FROM users WHERE id = ?', [decoded.id]);
+            if (dbUser && dbUser.active) {
+              req.user = { id: dbUser.id, username: dbUser.username, role: dbUser.role, isEmergency: true };
+              return next();
+            }
+          } catch {}
+        }
+        req.user = { id: decoded.id || 0, username: decoded.username, role: 'superadmin', isEmergency: true };
+        return next();
+      }
+
+      const dbUser = await queryGet('SELECT id, username, role, active FROM users WHERE id = ?', [decoded.id]);
+      if (!dbUser || !dbUser.active) {
+        return res.status(401).json({ error: 'Cuenta inactiva o inexistente. Inicie sesión nuevamente.' });
+      }
+
+      req.user = { id: dbUser.id, username: dbUser.username, role: dbUser.role };
+      next();
+    } catch (dbErr) {
+      console.error('Error validando sesión de usuario:', dbErr.message);
+      return res.status(503).json({ error: 'Error validando la sesión del usuario.' });
+    }
   });
 }
 
@@ -41,7 +67,12 @@ function requireRoles(...roles) {
   };
 }
 
+function isAdminRole(role) {
+  const normalized = String(role || '').toLowerCase().trim();
+  return normalized === 'superadmin' || normalized === 'admin';
+}
+
 const requireAdmin = requireRoles('superadmin', 'admin');
 const canManageUsers = requireAdmin;
 
-module.exports = { authenticateToken, canManageUsers, requireAdmin, requireRoles, getJwtSecret };
+module.exports = { authenticateToken, canManageUsers, requireAdmin, requireRoles, isAdminRole, getJwtSecret };

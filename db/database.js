@@ -130,6 +130,7 @@ async function initSqliteFallback() {
       estado_region TEXT,
       fecha_nacimiento DATE,
       active INTEGER DEFAULT 1,
+      created_by INTEGER DEFAULT NULL,
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
@@ -200,6 +201,7 @@ async function initSqliteFallback() {
     );
   `);
 
+  try { sqliteDb.run("ALTER TABLE clients ADD COLUMN created_by INTEGER DEFAULT NULL"); } catch(e) {}
   try { sqliteDb.run("ALTER TABLE policies ADD COLUMN clase TEXT DEFAULT NULL"); } catch(e) {}
   try { sqliteDb.run("ALTER TABLE policies ADD COLUMN uso TEXT DEFAULT NULL"); } catch(e) {}
 
@@ -306,10 +308,13 @@ async function initDatabase() {
       estado_region VARCHAR(100),
       fecha_nacimiento DATE,
       active TINYINT DEFAULT 1,
+      created_by INT DEFAULT NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     )
   `);
+
+  try { await pool.query("ALTER TABLE clients ADD COLUMN created_by INT DEFAULT NULL"); } catch(e) {}
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS policies (
@@ -389,8 +394,10 @@ async function initDatabase() {
 
   const indexes = [
     ['clients', 'idx_clients_created_at', 'created_at'],
+    ['clients', 'idx_clients_created_by', 'created_by'],
     ['clients', 'idx_clients_nombre_apellido', 'nombre(50), apellido(50)'],
     ['policies', 'idx_policies_created_at', 'created_at'],
+    ['policies', 'idx_policies_created_by', 'created_by'],
     ['policies', 'idx_policies_estado_created', 'estado, created_at'],
     ['policies', 'idx_policies_placa', 'placa'],
     ['policies', 'idx_policies_cobertura', 'cobertura'],

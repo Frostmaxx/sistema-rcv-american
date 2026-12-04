@@ -5,7 +5,7 @@
 # ============================================
 
 echo "============================================"
-echo "Sistema RCV - Deploy & Update Script"
+echo "Sistema RCV v2.5 - Deploy & Update Script"
 echo "============================================"
 
 # Colores
@@ -51,7 +51,17 @@ async function testAndMigrate() {
         });
         console.log('✅ Conexión a MySQL exitosa');
 
-        // Migración automática de columnas clase y uso si no existen
+        // Migración automática de columnas e índices si no existen
+        try {
+            await conn.query('ALTER TABLE clients ADD COLUMN created_by INT DEFAULT NULL');
+            console.log('✅ Columna created_by asegurada en clients');
+        } catch(e) {}
+        try {
+            await conn.query('CREATE INDEX idx_clients_created_by ON clients (created_by)');
+        } catch(e) {}
+        try {
+            await conn.query('CREATE INDEX idx_policies_created_by ON policies (created_by)');
+        } catch(e) {}
         try {
             await conn.query('ALTER TABLE policies ADD COLUMN clase VARCHAR(100) DEFAULT NULL');
             console.log('✅ Columna clase asegurada en policies');
